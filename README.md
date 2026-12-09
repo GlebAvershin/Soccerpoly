@@ -23,7 +23,8 @@
 
 ## 🎮 Play & Quick Links
 
-* ⚽ **[Play on Roblox](https://www.roblox.com/games/114770772027261/Soccerpoly)** — Live published seasonal event (*Continental Cup v10*).
+* ⚽ **[Play on Roblox](https://www.roblox.com/games/start?placeId=114770772027261&launchData=github)** — Roll first in solo play, sign clubs and take penalties. Invite friends for a shared table.
+* [Watch the penalty and club-signing previews](https://glebavershin.github.io/Soccerpoly/)
 * 📦 **[Download Roblox Studio Place File](dist/Soccerpoly.rbxl)** — Ready-to-inspect `.rbxl` build.
 * 🎥 **[Watch Gameplay Reel (In-Browser Player)](#-gameplay-preview)** — Full tournament loop, player figures, and 3D penalty shootout.
 * 📑 **[Engineering & LiveOps Architecture](docs/TECHNOLOGIES.md)** — C++17 odds inspector, 100k economy simulation, and model evaluations.

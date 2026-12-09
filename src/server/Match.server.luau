@@ -42,7 +42,8 @@ pushed.Name, pushed.Parent = "Snapshot", network
 
 type LobbySeat = {id: number, order: number, name: string, figure: number}
 type Quota = {tokens: number, time: number}
-type Funnel = {id: string, step: number, completed: number, moved: boolean}
+local Acquisition = require(script.Parent.Acquisition)
+type Funnel = {id: string, step: number, completed: number, moved: boolean, joinedAt: number, firstRoll: boolean, attribution: Acquisition.Attribution}
 local lobby: {[Player]: LobbySeat} = {}
 local quotas: {[Player]: Quota} = {}
 local funnels: {[Player]: Funnel} = {}
@@ -106,7 +107,7 @@ local function step(player: Player, target: number, label: string)
 	local funnel = funnels[player]
 	if funnel and funnel.step == target - 1 then
 		funnel.step = target
-		Telemetry.step(player, funnel.id, target, label)
+		Acquisition.record(funnel.attribution, function(source) Telemetry.step(player, funnel.id, target, label, source) end)
 	end
 end
 
@@ -135,9 +136,19 @@ local function joined(player: Player)
 	entryNumber += 1
 	lobby[player] = {id = player.UserId, order = entryNumber, name = player.DisplayName, figure = 0}
 	refreshFigures()
-	funnels[player] = {id = HttpService:GenerateGUID(false), step = 0, completed = 0, moved = false}
+	local attribution: Acquisition.Attribution = {pending = {}, source = nil}
+	funnels[player] = {id = HttpService:GenerateGUID(false), step = 0, completed = 0, moved = false,
+		joinedAt = os.clock(), firstRoll = false, attribution = attribution}
 	step(player, 1, "Joined")
 	publish()
+	task.spawn(function()
+		for attempt = 1, 6 do
+			if attribution.source then return end
+			local ok, data = pcall(function() return player:GetJoinData() end)
+			if Acquisition.resolve(attribution, if ok and data then data.LaunchData else nil, attempt == 6) then return end
+			task.wait(1)
+		end
+	end)
 end
 
 local function consume(player: Player): boolean
@@ -191,8 +202,8 @@ local function start()
 			table.insert(entries, {id = -100 - figure, name = bots[#entries] or "Atlas", figure = figure, bot = true})
 		end
 	end
-	-- Randomise seating so the host has no systematic first-move advantage.
-	if not fast then
+	-- The solo player opens immediately. Shuffle social tables for a fair opening seat.
+	if mode == "social" and not fast then
 		for i = #entries, 2, -1 do
 			local j = nextInteger(1, i)
 			entries[i], entries[j] = entries[j], entries[i]
@@ -264,10 +275,19 @@ local function action(s: Rules.Match, verb: string, player: Player?, index: numb
 	publish()
 	if player then
 		local funnel = funnels[player]
+		if verb == "roll" and funnel and not funnel.firstRoll then
+			funnel.firstRoll = true
+			local elapsed = os.clock() - funnel.joinedAt
+			local rollMode, rollVariant = mode, variant
+			Acquisition.record(funnel.attribution, function(source)
+				Telemetry.event(player, "JoinToManualRollSeconds", elapsed, rollMode, rollVariant, source)
+				if elapsed <= 90 then Telemetry.event(player, "ManualRollWithin90", 1, rollMode, rollVariant, source) end
+			end)
+			step(player, 3, "First manual roll")
+		end
 		if moved and funnel and not funnel.moved then
 			funnel.moved = true
 			Telemetry.event(player, "FirstRollSeconds_v1", os.clock() - startedAt, mode, variant)
-			step(player, 3, "First roll resolved")
 		end
 		if moved then Telemetry.event(player, "TourMove_v1", 1, mode, variant, verb) end
 		if previousPhase == "offer" and verb == "buy" then
@@ -302,7 +322,15 @@ local function action(s: Rules.Match, verb: string, player: Player?, index: numb
 			local p = if attendee.bot then nil else Players:GetPlayerByUserId(attendee.id)
 			if p then
 				local funnel = funnels[p]
-				if funnel then funnel.completed += 1 end
+				if funnel then
+					funnel.completed += 1
+					if funnel.completed == 1 then
+						local finalMode, finalVariant = mode, variant
+						Acquisition.record(funnel.attribution, function(source)
+							Telemetry.event(p, "FirstSessionFinal", 1, finalMode, finalVariant, source)
+						end)
+					end
+				end
 				step(p, 4, "Season finished")
 				Telemetry.event(p, "SeasonFinished_v1", math.floor(os.clock() - startedAt), mode, variant, Board.id)
 				local isWinner = attendee.id == winnerId
@@ -406,6 +434,8 @@ CareerStore.init(network)
 network.Parent = ReplicatedStorage
 Players.PlayerAdded:Connect(joined)
 Players.PlayerRemoving:Connect(function(player)
+	local funnel = funnels[player]
+	if funnel then Acquisition.resolve(funnel.attribution, nil, true) end
 	lobby[player], quotas[player], funnels[player] = nil, nil, nil
 	refreshFigures()
 	local s = match

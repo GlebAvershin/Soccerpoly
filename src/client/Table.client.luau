@@ -6,6 +6,8 @@ local GuiService = game:GetService("GuiService")
 local Input = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 
+local SocialService = game:GetService("SocialService")
+local invitesAvailable = false
 local Player = Players.LocalPlayer
 local shared = ReplicatedStorage:WaitForChild("League")
 local Board = require(shared.TourBoard)
@@ -978,7 +980,25 @@ local function lobbyPanel(data: any)
 	local format = UI.button(actions, "MatchFormat", t(Board.formats[data.format].label), 34,
 		if isHost then function() send("format", 3 - data.format) end else nil, colors.surface, colors.text)
 	format.Position = UDim2.fromOffset(0, 47)
-	local start = UI.button(actions, "StartSeason", t(if isHost then "Start season" else "Waiting for the host"), 48, primary,
+	if invitesAvailable then
+		format.Size = UDim2.new(.5, -3, 0, 34)
+		local invite = UI.button(actions, "InviteFriend", t("Invite friends"), 34, function()
+			local options = Instance.new("ExperienceInviteOptions")
+			options.LaunchData = "friend_invite"
+			local ok = pcall(function() SocialService:PromptGameInvite(Player, options) end)
+			options:Destroy()
+			if ok and snapshot and not snapshot.match then
+				pcall(function() StarterGui:SetCore("SendNotification", {
+					Title = "Soccerpoly", Text = t("Wait for friends to join the lobby before starting."), Duration = 6,
+				}) end)
+			elseif not ok then
+				invitesAvailable = false
+				render()
+			end
+		end, colors.surface, colors.text)
+		invite.Size, invite.Position = UDim2.new(.5, -3, 0, 34), UDim2.new(.5, 3, 0, 47)
+	end
+	local start = UI.button(actions, "StartSeason", t(if not isHost then "Waiting for the host" elseif #data.lobby == 1 then "Play with bots" else "Start season"), 48, primary,
 		if isHost then colors.mint else colors.surface, if isHost then colors.ink else colors.muted)
 	start.Position = UDim2.fromOffset(0, 84)
 end
@@ -1270,6 +1290,14 @@ for _, attribute in {"CareerMatches", "FirstCompletedMatch", "CareerIsVip", "Car
 		if opened == "career" or (snapshot and snapshot.match and snapshot.match.phase == "final") then render() end
 	end)
 end
+
+task.spawn(function()
+	local ok, allowed = pcall(function() return SocialService:CanSendGameInviteAsync(Player) end)
+	if ok and allowed then
+		invitesAvailable = true
+		if snapshot and not snapshot.match then render() end
+	end
+end)
 
 root:GetAttributeChangedSignal("ShotPlaying"):Connect(function() render() end)
 root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()

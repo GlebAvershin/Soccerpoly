@@ -3,12 +3,12 @@ local Analytics = game:GetService("AnalyticsService")
 local RunService = game:GetService("RunService")
 local Telemetry = {}
 local enabled = not RunService:IsStudio() and game.PlaceId ~= 0
-local funnel = "WorldDraftOnboarding_v1"
+local funnel = "SoccerpolyAcquisition_v1"
 
-function Telemetry.step(player: Player, session: string, number: number, label: string)
+function Telemetry.step(player: Player, session: string, number: number, label: string, source: string)
 	if not enabled then return end
 	task.defer(function()
-		local ok, err = pcall(Analytics.LogFunnelStepEvent, Analytics, player, funnel, session, number, label)
+		local ok, err = pcall(Analytics.LogFunnelStepEvent, Analytics, player, funnel, session, number, label, {CustomField01 = source})
 		if not ok then warn("[WorldDraft/Analytics]", err) end
 	end)
 end
